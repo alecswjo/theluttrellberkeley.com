@@ -62,7 +62,12 @@ export function renderPage(c, opts = {}) {
         : edit
           ? `<button type="button" class="ed-status-add" data-status-for="${base}">+ Availability label</button>`
           : "";
-      const img = p.image;
+      // A plan can carry a second drawing (image2), e.g. the house's second floor, shown below the first.
+      const drawing = (im, path) =>
+        `<figure class="plan-drawing"${m(path)}><a href="${esc(asset(im.src))}" target="_blank" rel="noopener" aria-label="Open floor plan full size"><img src="${esc(asset(im.src))}" alt="${esc(im.alt)}" width="${im.width}" height="${im.height}" loading="lazy"></a></figure>`;
+      const drawings = p.image2
+        ? `<div class="plan-drawings">${drawing(p.image, `${base}.image`)}${drawing(p.image2, `${base}.image2`)}</div>`
+        : drawing(p.image, `${base}.image`);
       return `        <li class="plan${p.wide ? " plan-house" : ""} reveal"${item("rooms.plans", i)}>
           <div class="plan-info">
             ${p.num || edit ? `<p class="plan-num"${t(`${base}.num`)}>${esc(p.num)}</p>` : ""}
@@ -74,7 +79,7 @@ export function renderPage(c, opts = {}) {
             </dl>
             ${add(`${base}.prices`, "Add price")}
           </div>
-          <figure class="plan-drawing"${m(`${base}.image`)}><a href="${esc(asset(img.src))}" target="_blank" rel="noopener" aria-label="Open floor plan full size"><img src="${esc(asset(img.src))}" alt="${esc(img.alt)}" width="${img.width}" height="${img.height}" loading="lazy"></a></figure>
+          ${drawings}
         </li>`;
     })
     .join("\n");
