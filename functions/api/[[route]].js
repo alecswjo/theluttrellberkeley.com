@@ -8,6 +8,7 @@ import { renderPage } from "../../render.mjs";
 import { clearCookie, clearFails, isSignedIn, passwordMatches, recordFail, sessionCookie, tooManyFails } from "../../server/auth.js";
 import { github, GitHubError } from "../../server/github.js";
 import { InvalidContent, validateContent, validateUploads } from "../../server/validate.js";
+import { LAYOUT_DIR, layoutId, layoutPath, validateLayout, validatePlanImage } from "../../server/layouts.js";
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {
@@ -65,6 +66,107 @@ const routes = {
     if (!res.ok) return json({ publishedAt: null });
     const live = await res.json().catch(() => ({}));
     return json({ publishedAt: live.publishedAt || null });
+  },
+
+  /* ---- floor plan builder: layouts/<id>.json ---- */
+
+  "GET /layouts": async ({ env }) => {
+    const gh = github(env);
+    const files = (await gh.list(LAYOUT_DIR)).filter((f) => f.type === "file" && /^[a-z0-9][a-z0-9-]*\.json$/.test(f.name));
+    const layouts = await Promise.all(
+      files.map(async (f) => {
+        const id = f.name.replace(/\.json$/, "");
+        const file = await gh.readText(f.path);
+        let name = id;
+        try {
+          name = JSON.parse(file.text).name || id;
+        } catch {}
+        return { id, name };
+      }),
+    );
+    return json({ layouts });
+  },
+
+  "GET /layout": async ({ env, url }) => {
+    const file = await github(env).readText(layoutPath(url.searchParams.get("id") || ""));
+    if (!file) return fail("Not found", 404);
+    return json({ layout: JSON.parse(file.text), version: file.version });
+  },
+
+  "POST /layout": async ({ env, body }) => {
+    const id = layoutId(body.id);
+    const { layout, text } = validateLayout(body.layout, id);
+    const editor = editors(env).includes(body.editor) ? body.editor : "Someone";
+    const gh = github(env);
+    const current = await gh.readText(layoutPath(id));
+    if ((current?.version || null) !== (body.baseVersion || null)) return json({ error: "conflict", version: current?.version || null }, 409);
+    const { blobs } = await gh.commit({
+      message: `Floor plan saved by ${editor}: ${layout.name}`,
+      author: { name: editor, email: "leasing@theluttrellberkeley.com" },
+      files: [{ path: layoutPath(id), text }],
+    });
+    return json({ ok: true, version: blobs[layoutPath(id)] });
+  },
+
+  "POST /layout/delete": async ({ env, body }) => {
+    const id = layoutId(body.id);
+    const editor = editors(env).includes(body.editor) ? body.editor : "Someone";
+    const gh = github(env);
+    const current = await gh.readText(layoutPath(id));
+    if (!current) return json({ ok: true });
+    if (current.version !== body.baseVersion) return json({ error: "conflict", version: current.version }, 409);
+    await gh.commit({
+      message: `Floor plan deleted by ${editor}: ${id}`,
+      author: { name: editor, email: "leasing@theluttrellberkeley.com" },
+      files: [{ path: layoutPath(id), delete: true }],
+    });
+    return json({ ok: true });
+  },
+
+  // Saves the plan and puts its drawing on the website in place of one floor plan image, in one commit.
+  "POST /layout/publish": async ({ env, body, context }) => {
+    const id = layoutId(body.id);
+    const { layout, text } = validateLayout(body.layout, id);
+    const image = validatePlanImage(body.image);
+    const editor = editors(env).includes(body.editor) ? body.editor : "Someone";
+    const m = /^(\d{1,2})\.(image|image2)$/.exec(String(body.slot || ""));
+    if (!m) return fail("Pick which floor plan to replace", 400);
+    const gh = github(env);
+
+    const plan = await gh.readText(layoutPath(id));
+    if ((plan?.version || null) !== (body.baseVersion || null)) return json({ error: "conflict" }, 409);
+    const { content } = await gh.readContent();
+    const target = content.rooms?.plans?.[+m[1]]?.[m[2]];
+    if (!target || target.src !== body.expectSrc) return json({ error: "conflict" }, 409);
+
+    const name = layout.target || id;
+    const src = `assets/floorplans/${name}-${Date.now().toString(36)}.${image.ext}`;
+    target.src = src;
+    target.width = image.width;
+    target.height = image.height;
+    const clean = validateContent(content);
+    clean.publishedAt = new Date().toISOString();
+    const planName = content.rooms.plans[+m[1]].name;
+    const { blobs } = await gh.commit({
+      message: `Website update by ${editor}: 1 change\n\n- New floor plan drawing for ${planName} (from the floor plan builder)`,
+      author: { name: editor, email: "leasing@theluttrellberkeley.com" },
+      files: [
+        { path: src, base64: image.base64 },
+        { path: layoutPath(id), text },
+        { path: "content.json", text: `${JSON.stringify(clean, null, 2)}\n` },
+        { path: "index.html", text: renderPage(clean) },
+      ],
+    });
+
+    if (env.APPS_SCRIPT_URL && env.ADMIN_KEY) {
+      const note = appsScript(env, {
+        action: "admin-notify",
+        subject: `Website updated by ${editor}`,
+        body: `${editor} put a new floor plan drawing for ${planName} on ${env.SITE_URL}.`,
+      }).catch((err) => console.error("publish email failed:", err.message));
+      context.waitUntil(note);
+    }
+    return json({ ok: true, version: blobs[layoutPath(id)], src });
   },
 
   "POST /publish": async ({ env, body, context }) => {

@@ -75,6 +75,8 @@ a { color: var(--blue); }
 .tabs button { border: 0; background: none; padding: 10px 16px; border-radius: 9px; font-weight: 600; color: var(--ink-soft); cursor: pointer; display: inline-flex; gap: 8px; align-items: center; }
 .tabs button:hover { background: var(--bg); }
 .tabs button[aria-selected="true"] { background: var(--ink); color: #fff; }
+.tabs .tab-link { padding: 10px 16px; border-radius: 9px; font-weight: 600; color: var(--ink-soft); text-decoration: none; }
+.tabs .tab-link:hover { background: var(--bg); }
 .bar-right { position: relative; min-width: 170px; display: flex; justify-content: flex-end; }
 .menu-btn { border: 1px solid var(--line); background: #fff; border-radius: 99px; padding: 7px 14px; font-weight: 600; cursor: pointer; }
 .menu { position: absolute; right: 0; top: 46px; z-index: 20; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 6px; min-width: 200px; box-shadow: 0 10px 30px rgba(0, 0, 0, .12); display: grid; }

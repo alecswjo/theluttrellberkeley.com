@@ -19,6 +19,16 @@ One-page site for The Luttrell, 2328 Channing Way, Berkeley. The public site is 
 - Publishing makes one commit to `main` (content.json + index.html + new uploads), credited to whoever is editing. GitHub Pages and Cloudflare both redeploy from it. Every published version is in the editor's History tab and can be restored.
 - The "website updated" email goes through the inquiry Apps Script (`admin-notify` action, guarded by its `ADMIN_KEY` script property; run `createEditorKey` in the Apps Script editor to print it). The Inquiries tab was removed on 2026-11-09; its `admin-list`/`admin-status` actions remain in the Apps Script, unused.
 
+## The floor plan builder
+
+`https://admin.theluttrellberkeley.com/admin/layouts/` (the "Floor plans" tab in the editor, same password). A drag-and-drop editor for the unit floor plans: walls, doors, windows, floor areas, furniture and labels can all be moved, resized, rotated, added and removed.
+
+- `admin/layouts/` — the builder. `draw.js` holds the furniture catalogue and the renderer (shared by the screen and the image export); `app.js` is the editing UI. `sprites/` holds the photoreal top-down furniture and the oak floor texture, the same ones the website's plans were drawn with.
+- `layouts/<id>.json` — one file per plan, in inches (origin top-left, +y down, rotation in degrees clockwise). Save commits the file. The six seeded plans (`layout-1` … `luttrell-house-2`) are the website's current drawings, converted from the generator that drew them.
+- **Use on website** renders the plan (52 px per foot, at most 1800 px wide, like the existing drawings), commits it as a new `assets/floorplans/<plan>-<stamp>.webp`, points that floor plan in `content.json` at it, and rebuilds `index.html`, all in one commit that shows up in the editor's History.
+- API: `GET /api/layouts`, `GET /api/layout?id=`, `POST /api/layout`, `POST /api/layout/delete`, `POST /api/layout/publish` (all need the editor sign-in). Checks are in `server/layouts.js`.
+- Test: `node tests/layouts-e2e.mjs <playwright index.mjs> <screenshot dir>` with the same fake backend and wrangler setup as below.
+
 Cloudflare Pages settings: production branch `main`, no build command, output directory `/`. Environment (Settings → Variables and secrets):
 
 | Name | Kind | Value |
@@ -37,6 +47,7 @@ Cloudflare Pages settings: production branch `main`, no build command, output di
 node tests/fake-backend.mjs 8899        # fake GitHub, live site and Apps Script
 npx wrangler@4.151.2 pages dev . --port 8788   # needs .dev.vars pointing at the fakes
 node tests/e2e.mjs <playwright index.mjs> <media dir> <screenshot dir>
+node tests/layouts-e2e.mjs <playwright index.mjs> <screenshot dir>
 ```
 
 `.dev.vars` (not committed): `ADMIN_PASSWORD`, `GITHUB_TOKEN=test-gh-token`, `GITHUB_REPO`, `GITHUB_API=http://127.0.0.1:8899/gh`, `SITE_URL=http://127.0.0.1:8899/live`, `APPS_SCRIPT_URL=http://127.0.0.1:8899/apps`, `ADMIN_KEY=test-admin-key`.
