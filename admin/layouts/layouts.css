@@ -66,3 +66,8 @@ html, body { overflow: hidden; }
 .lb-actions { gap: 8px; align-items: center; }
 .lb-tabs { margin: 0 auto 0 24px; }
 @media (max-width: 1100px) { .lb-actions .who-pill { display: none; } }
+
+.lb-props .prop-sub { font-size: 12px; font-weight: 600; color: var(--muted, #6b7280); margin: 14px 0 6px; text-transform: none; }
+.lb-props .align-btns .btn { flex: 1 1 30%; }
+#toast.toast { pointer-events: none; }
+#toast.toast button { pointer-events: auto; }

@@ -835,9 +835,18 @@ export function wallPieces(wall, items) {
   return pieces;
 }
 
-function drawWalls(ctx, walls, items) {
-  // One path for every wall, filled once, so overlapping corners don't double up at the edges.
-  ctx.fillStyle = WALL_COLOR;
+function drawWalls(ctx, walls, items, color) {
+  // One path per colour, filled once, so overlapping corners don't double up at the edges.
+  const groups = new Map();
+  for (const w of walls) {
+    const c = w.color || color || WALL_COLOR;
+    if (!groups.has(c)) groups.set(c, []);
+    groups.get(c).push(w);
+  }
+  for (const [c, list] of groups) wallPath(ctx, list, items, c);
+}
+function wallPath(ctx, walls, items, color) {
+  ctx.fillStyle = color;
   ctx.beginPath();
   for (const w of walls) {
     const L = Math.hypot(w.x2 - w.x1, w.y2 - w.y1);
@@ -959,9 +968,38 @@ function drawFloor(ctx, f) {
   ctx.closePath();
   const tex = texture(f.material || "wood", f.color);
   const pat = ctx.createPattern(tex.canvas, "repeat");
-  pat.setTransform(new DOMMatrix().rotate(f.angle || 0).scale(1 / tex.S));
+  pat.setTransform(new DOMMatrix().rotate(f.angle || 0).scale((f.scale || 1) / tex.S));
   ctx.fillStyle = pat;
   ctx.fill();
+}
+
+function paintItem(g, it, def) {
+  const sprite = def.sprite && spriteCache.get(def.sprite);
+  if (sprite) g.drawImage(sprite, -it.w / 2, -it.h / 2, it.w, it.h);
+  else def.draw(g, it.w, it.h, it);
+}
+
+// A tinted copy of an item (multiply, keeping its own shape), cached until it changes.
+const tintCache = new Map();
+function tinted(it, def, k) {
+  const key = `${it.type}|${it.tint}|${it.w}|${it.h}|${it.color || ""}|${it.steps || ""}|${k}`;
+  let c = tintCache.get(key);
+  if (c) return c;
+  c = canvasOf(it.w * k, it.h * k);
+  const g = c.getContext("2d");
+  g.setTransform(k, 0, 0, k, (it.w * k) / 2, (it.h * k) / 2);
+  paintItem(g, it, def);
+  const shape = canvasOf(c.width, c.height);
+  shape.getContext("2d").drawImage(c, 0, 0);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalCompositeOperation = "multiply";
+  g.fillStyle = it.tint;
+  g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = "destination-in";
+  g.drawImage(shape, 0, 0);
+  if (tintCache.size > 200) tintCache.clear();
+  tintCache.set(key, c);
+  return c;
 }
 
 export function drawItem(ctx, it) {
@@ -971,13 +1009,49 @@ export function drawItem(ctx, it) {
   ctx.translate(it.x, it.y);
   ctx.rotate(rad(it.rot || 0));
   if (it.flip) ctx.scale(-1, 1);
+  if (it.opacity != null && it.opacity < 1) ctx.globalAlpha = Math.max(0.05, it.opacity);
   const sprite = def.sprite && spriteCache.get(def.sprite);
-  if (sprite) {
+  if (it.tint) {
+    // render at the current zoom (capped), then draw it like a sprite
+    const k = Math.min(16, Math.max(2, Math.ceil(pxPerUnit(ctx))));
+    if (!def.flat) shadow(ctx, 2.4, 0.96, 0.32, 0.6);
+    ctx.drawImage(tinted(it, def, k), -it.w / 2, -it.h / 2, it.w, it.h);
+    noShadow(ctx);
+  } else if (sprite) {
     if (!def.flat) shadow(ctx, 2.4, 0.96, 0.32, 0.6);
     ctx.drawImage(sprite, -it.w / 2, -it.h / 2, it.w, it.h);
     noShadow(ctx);
   } else def.draw(ctx, it.w, it.h, it);
   ctx.restore();
+}
+
+// Whether a point in an item's own frame lands on the item itself, not on the transparent corners
+// around a chair or a round table.
+const ROUND = new Set(["table-round", "disc", "spiral-stair", "plant"]);
+const alphaCache = new Map();
+export function itemHit(it, lx, ly) {
+  const def = CATALOG[it.type];
+  if (!def) return true;
+  if (it.flip) lx = -lx;
+  const u = lx / it.w + 0.5;
+  const v = ly / it.h + 0.5;
+  if (u < 0 || u > 1 || v < 0 || v > 1) return false;
+  if (ROUND.has(it.type)) return (u - 0.5) ** 2 + (v - 0.5) ** 2 <= 0.25;
+  const img = def.sprite && spriteCache.get(def.sprite);
+  if (!img) return true;
+  let a = alphaCache.get(def.sprite);
+  if (!a) {
+    const W = Math.min(160, img.naturalWidth);
+    const H = Math.round((W * img.naturalHeight) / img.naturalWidth);
+    const c = canvasOf(W, H);
+    const g = c.getContext("2d", { willReadFrequently: true });
+    g.drawImage(img, 0, 0, W, H);
+    a = { W, H, data: g.getImageData(0, 0, W, H).data };
+    alphaCache.set(def.sprite, a);
+  }
+  const x = Math.min(a.W - 1, Math.floor(u * a.W));
+  const y = Math.min(a.H - 1, Math.floor(v * a.H));
+  return a.data[(y * a.W + x) * 4 + 3] > 40;
 }
 
 // Draws a whole layout in world units (the caller sets the transform).
@@ -986,7 +1060,7 @@ export function drawLayout(ctx, layout, opts = {}) {
   const walls = items.filter((i) => i.kind === "wall");
   for (const f of items) if (f.kind === "floor") drawFloor(ctx, f);
   for (const it of items) if (it.kind === "item" && !opts.hide?.has(it.id)) drawItem(ctx, it);
-  drawWalls(ctx, walls, items);
+  drawWalls(ctx, walls, items, layout.wallColor);
   for (const pass of ["opening", "label"]) {
     for (const it of items) {
       if (pass === "opening" ? !isOpening(it) : it.kind !== "label") continue;
@@ -1066,7 +1140,7 @@ export function renderToCanvas(layout, { ppi = 4, margin = 8, maxWidth = 0 } = {
   c.width = Math.round(wIn * scale);
   c.height = Math.round(hIn * scale);
   const ctx = c.getContext("2d");
-  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = layout.background || "#ffffff";
   ctx.fillRect(0, 0, c.width, c.height);
   ctx.setTransform(scale, 0, 0, scale, (margin - b.x0) * scale, (margin - b.y0) * scale);
   drawLayout(ctx, layout);

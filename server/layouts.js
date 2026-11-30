@@ -47,6 +47,8 @@ const FIELDS = {
   angle: num,
   weight: num,
   steps: num,
+  scale: num,
+  opacity: num,
   side: num,
   type: word,
   style: word,
@@ -55,6 +57,7 @@ const FIELDS = {
   align: word,
   text: (v, p) => str(v, p, 300),
   color,
+  tint: color,
   flip: (v) => Boolean(v),
   locked: (v) => Boolean(v),
   cap: (v) => Boolean(v),
@@ -73,6 +76,8 @@ export function validateLayout(layout, id) {
   if (layout.items.length > MAX_ITEMS) throw new InvalidContent("The plan has too many things in it");
   const out = { id, name: str(layout.name || id, "name", 80) };
   if (layout.target) out.target = layoutId(layout.target);
+  if (layout.wallColor) out.wallColor = color(layout.wallColor, "wallColor");
+  if (layout.background) out.background = color(layout.background, "background");
   if (layout.trace) {
     const t = layout.trace;
     if (typeof t.src !== "string" || !/^assets\/[A-Za-z0-9._/-]+\.(webp|png|jpe?g)$/.test(t.src) || t.src.includes("..")) throw new InvalidContent("trace is not valid");

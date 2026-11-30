@@ -159,6 +159,104 @@ await page.click("#save");
 await page.waitForFunction(() => document.querySelector("#save-state").textContent === "Saved");
 check(!!(await file("layouts/studio-idea.json")), "saving a new plan adds layouts/studio-idea.json");
 
+// --- customization on the new plan ---
+const setColor = (sel, v) =>
+  page.$eval(sel, (e, v) => {
+    e.value = v;
+    e.dispatchEvent(new Event("input", { bubbles: true }));
+    e.dispatchEvent(new Event("change", { bubbles: true }));
+  }, v);
+const field = (label) => `#props .prop:has(> span:text-is("${label}")) input`;
+const setField = async (label, v) => {
+  await page.fill(field(label), String(v));
+  await page.press(field(label), "Enter");
+};
+const sel1 = async () => {
+  const id = await page.evaluate(() => [...window.__lbState().sel][0]);
+  return (await lb()).items.find((i) => i.id === id);
+};
+const addLib = async (name, x, y) => {
+  await page.click(`.lib-item:has-text("${name}")`);
+  if (x != null) {
+    await setField("X", `${x}"`);
+    await setField("Y", `${y}"`);
+  }
+  return sel1();
+};
+await page.keyboard.press("Escape");
+await setColor("#plan-wall-color", "#7a2e2e");
+await setColor("#plan-bg", "#fbf7ef");
+L = await lb();
+check(L.wallColor === "#7a2e2e" && L.background === "#fbf7ef", "plan settings set the wall and background colours");
+await page.selectOption("#plan-grid", "12");
+check((await page.evaluate(() => window.__lbState().gridStep)) === 12, "the snap grid can be set to 1 ft");
+await page.selectOption("#plan-grid", "1");
+
+const counter = await addLib("Counter", 60, 60);
+const sink = await addLib("Kitchen sink", 60, 60);
+const chair = await addLib("Dining chair", 135, 45);
+const table = await addLib("Round table", 150, 60);
+const click = async (x, y) => {
+  const q = await screen(x, y);
+  await page.mouse.click(q.x, q.y);
+  return sel1();
+};
+check((await click(60, 60)).id === sink.id, "clicking a sink on a counter selects the sink");
+check((await click(80, 66)).id === counter.id, "clicking the counter beside it selects the counter");
+check((await click(60, 60)).id === sink.id, "with the counter selected, clicking the sink still selects the sink");
+check((await click(135, 45)).id === chair.id, "a chair in the corner of a round table's box is the chair, not the table");
+check((await click(150, 60)).id === table.id, "the table itself is still the table");
+
+await setColor("#prop-tint", "#4a7bd0");
+await setField("Opacity (%)", 50);
+let t2 = (await lb()).items.find((i) => i.id === table.id);
+check(t2.tint === "#4a7bd0" && t2.opacity === 0.5, "furniture takes a tint colour and opacity");
+await page.keyboard.down("Shift");
+await click(135, 45);
+await page.keyboard.up("Shift");
+await page.click("#props .align-btns button:has-text('Left')");
+L = await lb();
+const bx = (i) => (i.type === "table-round" ? i.x - i.w / 2 : i.x - i.w / 2);
+check(Math.abs(bx(L.items.find((i) => i.id === table.id)) - bx(L.items.find((i) => i.id === chair.id))) < 0.01, "Line up › Left aligns two things' left edges");
+
+await page.keyboard.press("Escape");
+await addLib("Stairs", 220, 80);
+await setField("Steps", 8);
+check((await sel1()).steps === 8, "stairs take a number of steps");
+await page.check("#prop-lock");
+const st = await sel1();
+let q1 = await screen(st.x, st.y);
+await page.mouse.move(q1.x, q1.y);
+await page.mouse.down();
+await page.mouse.move(q1.x + 80, q1.y, { steps: 5 });
+await page.mouse.up();
+check((await sel1()).locked && (await sel1()).x === st.x, "a locked item can't be dragged");
+
+await page.keyboard.press("Escape");
+await page.click(".lib-item:has-text('Tile floor')");
+await setField("Pattern size (%)", 200);
+check((await sel1()).scale === 2, "floor patterns can be scaled");
+
+await page.keyboard.press("w");
+const w1 = await screen(0, 150);
+const w2 = await screen(96, 150);
+await page.mouse.click(w1.x, w1.y);
+await page.mouse.click(w2.x, w2.y);
+await page.keyboard.press("Escape");
+await page.keyboard.press("Escape");
+await click(48, 150);
+await setColor("#prop-wall-color", "#2e5e3a");
+check((await sel1()).color === "#2e5e3a", "a single wall can have its own colour");
+await shot("customized");
+
+await page.click("#save");
+await page.waitForFunction(() => document.querySelector("#save-state").textContent === "Saved");
+const sv = JSON.parse(await file("layouts/studio-idea.json"));
+check(
+  sv.wallColor === "#7a2e2e" && sv.background === "#fbf7ef" && sv.items.some((i) => i.tint === "#4a7bd0" && i.opacity === 0.5) && sv.items.some((i) => i.steps === 8 && i.locked) && sv.items.some((i) => i.scale === 2) && sv.items.some((i) => i.kind === "wall" && i.color === "#2e5e3a"),
+  "every customization is kept when the plan is saved",
+);
+
 check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(" | ")}` : ""}`);
 await browser.close();
 console.log(failures ? `\n${failures} failed` : "\nall passed");

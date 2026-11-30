@@ -10,6 +10,7 @@ import {
   drawItem,
   drawLayout,
   isOpening,
+  itemHit,
   labelSize,
   layoutBounds,
   loadSprites,
@@ -105,6 +106,7 @@ const state = {
   undo: [],
   redo: [],
   snap: true,
+  gridStep: 1,
   dims: false,
   trace: false,
   clipboard: null,
@@ -238,7 +240,7 @@ function paint() {
   // paper
   const b = layoutBounds(state.layout, ctx);
   const m = 24;
-  ctx.fillStyle = "#fff";
+  ctx.fillStyle = state.layout.background || "#fff";
   ctx.shadowColor = "rgba(0,0,0,.12)";
   ctx.shadowBlur = 12;
   ctx.fillRect(b.x0 - m, b.y0 - m, b.x1 - b.x0 + 2 * m, b.y1 - b.y0 + 2 * m);
@@ -419,7 +421,12 @@ function hitItem(it, p, slop) {
   const { w, h } = size(it, ctx);
   const l = toLocal(it, p);
   const pad = isOpening(it) ? slop + 2 : slop;
-  return Math.abs(l.x) <= w / 2 + slop && Math.abs(l.y) <= h / 2 + pad;
+  if (!(Math.abs(l.x) <= w / 2 + slop && Math.abs(l.y) <= h / 2 + pad)) return false;
+  // furniture: only the drawn shape counts, so the chair beside a round table is the chair
+  if (it.kind === "item" && Math.min(w, h) > 8) {
+    return itemHit(it, Math.max(-w / 2, Math.min(w / 2, l.x)), Math.max(-h / 2, Math.min(h / 2, l.y)));
+  }
+  return true;
 }
 
 function hitTest(p, { includeFloors = true } = {}) {
@@ -431,8 +438,6 @@ function hitTest(p, { includeFloors = true } = {}) {
     (i) => i.kind === "item",
     (i) => i.kind === "wall",
   ];
-  // Selected things stay grabbable even when something sits on top.
-  for (const it of selected()) if (it.kind !== "floor" && hitItem(it, p, slop)) return it;
   for (const f of order) for (let k = list.length - 1; k >= 0; k--) if (f(list[k]) && hitItem(list[k], p, slop)) return list[k];
   if (includeFloors) for (let k = list.length - 1; k >= 0; k--) if (list[k].kind === "floor" && hitItem(list[k], p, slop)) return list[k];
   return null;
@@ -440,7 +445,7 @@ function hitTest(p, { includeFloors = true } = {}) {
 
 /* ---------- snapping ---------- */
 
-const grid = () => (state.snap ? 1 : 0);
+const grid = () => (state.snap ? state.gridStep : 0);
 const snapV = (v, step = grid()) => (step ? Math.round(v / step) * step : v);
 
 function nearestWall(p, maxDist) {
@@ -1127,6 +1132,7 @@ canvas.addEventListener("drop", (e) => {
   const data = e.dataTransfer.getData("text/x-layout");
   if (!data) return;
   const { kind, type } = JSON.parse(data);
+  if (state.tool !== "select") setTool("select");
   addAt(kind, type, toWorldPt(e));
   renderProps();
 });
@@ -1337,17 +1343,19 @@ function lenField(label, value, onSet, { min = 0.5 } = {}) {
   input.addEventListener("keydown", (e) => e.key === "Enter" && input.blur());
   return h("label", { class: "prop" }, h("span", {}, label), input);
 }
-function numField(label, value, onSet, { step = 1, suffix = "" } = {}) {
+function numField(label, value, onSet, { step = 1, suffix = "", id } = {}) {
   const input = h("input", { type: "number", value: Math.round(value * 100) / 100, step });
+  if (id) input.id = id;
   input.addEventListener("change", () => {
     const v = parseFloat(input.value);
     if (Number.isFinite(v)) change(() => onSet(v));
   });
   return h("label", { class: "prop" }, h("span", {}, label + suffix), input);
 }
-function selectField(label, value, options, onSet) {
+function selectField(label, value, options, onSet, id, viewOnly) {
   const sel = h("select", {}, ...Object.entries(options).map(([k, v]) => h("option", { value: k, selected: k === value }, v)));
-  sel.addEventListener("change", () => change(() => onSet(sel.value)));
+  if (id) sel.id = id;
+  sel.addEventListener("change", () => (viewOnly ? onSet(sel.value) : change(() => onSet(sel.value))));
   return h("label", { class: "prop" }, h("span", {}, label), sel);
 }
 function segField(options, value, onSet) {
@@ -1365,8 +1373,25 @@ function renderProps() {
   const sel = selected();
   if (!state.layout) return panel.replaceChildren();
   if (!sel.length) {
+    const L = state.layout;
+    const name = h("input", { id: "plan-name", type: "text", value: L.name || "" });
+    name.addEventListener("change", () => {
+      const v = name.value.trim();
+      if (v && v !== L.name) {
+        change(() => (L.name = v));
+        renderSelect();
+      }
+    });
     panel.replaceChildren(
-      h("h2", {}, state.layout.name || "Floor plan"),
+      ...[
+      h("h2", {}, "Plan settings"),
+      h("label", { class: "prop prop-full" }, h("span", {}, "Name"), name),
+      row(
+        h("label", { class: "prop" }, h("span", {}, "Wall colour"), colorInput(L.wallColor || "#3a3d42", (v) => (L.wallColor = v.toLowerCase() === "#3a3d42" ? undefined : v), "plan-wall-color")),
+        h("label", { class: "prop" }, h("span", {}, "Background"), colorInput(L.background || "#ffffff", (v) => (L.background = v.toLowerCase() === "#ffffff" ? undefined : v), "plan-bg")),
+      ),
+      L.wallColor || L.background ? h("div", { class: "prop-actions" }, btn("Reset colours", () => change(() => { delete L.wallColor; delete L.background; }))) : null,
+      selectField("Snap grid", String(state.gridStep), { 1: "1 inch", 3: "3 inches", 6: "6 inches", 12: "1 foot" }, (v) => (state.gridStep = +v), "plan-grid", true),
       h("p", { class: "muted" }, "Click anything to move, resize or rotate it. Drag furniture in from the left."),
       h(
         "div",
@@ -1380,11 +1405,15 @@ function renderProps() {
         h("div", {}, h("b", {}, "Alt/Option"), " while dragging: no snapping"),
         h("div", {}, h("b", {}, "W F D N T M"), " wall, floor, door, window, text, measure"),
       ),
+      ].filter(Boolean),
     );
     return;
   }
   if (sel.length > 1) {
+    const allLocked = sel.every((i) => i.locked);
+    const tintable = sel.filter((i) => i.kind === "item");
     panel.replaceChildren(
+      ...[
       h("h2", {}, `${sel.length} selected`),
       h(
         "div",
@@ -1395,7 +1424,25 @@ function renderProps() {
         btn("Send to back", () => reorder("back")),
         btn("Delete", removeSelected, "btn btn-danger"),
       ),
+      h("h3", { class: "prop-sub" }, "Line up"),
+      h(
+        "div",
+        { class: "prop-actions align-btns" },
+        btn("Left", () => align("left")),
+        btn("Centre", () => align("cx")),
+        btn("Right", () => align("right")),
+        btn("Top", () => align("top")),
+        btn("Middle", () => align("cy")),
+        btn("Bottom", () => align("bottom")),
+        sel.length > 2 ? btn("Space across", () => distribute("x")) : null,
+        sel.length > 2 ? btn("Space down", () => distribute("y")) : null,
+      ),
+      tintable.length
+        ? h("label", { class: "prop prop-full" }, h("span", {}, "Tint the furniture"), colorInput(tintable[0].tint || "#ffffff", (v) => tintable.forEach((i) => (i.tint = v.toLowerCase() === "#ffffff" ? undefined : v))))
+        : null,
+      h("label", { class: "check" }, Object.assign(h("input", { type: "checkbox", checked: allLocked }), { onchange: (e) => change(() => sel.forEach((i) => (i.locked = e.target.checked || undefined))) }), " Lock all of these"),
       h("p", { class: "muted" }, "Drag any of them to move them together. Connected walls stretch to follow."),
+      ].filter(Boolean),
     );
     return;
   }
@@ -1422,6 +1469,8 @@ function renderProps() {
         }, { suffix: " (°)" }),
       ),
       segField({ 5: "Interior 5″", 8: "Exterior 8″" }, String(it.t), (v) => (it.t = +v)),
+      h("label", { class: "prop prop-full" }, h("span", {}, "Colour"), colorInput(it.color || state.layout.wallColor || "#3a3d42", (v) => (it.color = v), "prop-wall-color")),
+      it.color ? h("div", { class: "prop-actions" }, btn("Use the plan's wall colour", () => change(() => delete it.color))) : null,
       h("p", { class: "muted" }, "Drag the square ends to reshape. Walls that meet at a corner move together; hold Alt/Option to pull one away."),
     );
   } else if (it.kind === "floor") {
@@ -1430,8 +1479,12 @@ function renderProps() {
       (it.material === "plain" || it.material === "carpet") &&
         h("label", { class: "prop prop-full" }, h("span", {}, "Colour"), colorInput(it.color || (it.material === "carpet" ? "#ddd6ca" : "#f1ede6"), (v) => (it.color = v))),
       it.material === "wood" && segField({ 0: "Planks across", 90: "Planks down" }, String(it.angle || 0), (v) => (it.angle = +v)),
+      it.material !== "plain" &&
+        row(
+          numField("Pattern size", Math.round((it.scale || 1) * 100), (v) => (it.scale = Math.min(4, Math.max(0.25, v / 100)) === 1 ? undefined : Math.min(4, Math.max(0.25, v / 100))), { suffix: " (%)", step: 10, id: "prop-scale" }),
+          it.material !== "wood" ? numField("Pattern angle", it.angle || 0, (v) => (it.angle = norm(v) || undefined), { suffix: " (°)", step: 15 }) : null,
+        ),
       h("p", { class: "muted" }, "Drag the corners to reshape. Drag a + to add a corner. Alt/Option-click a corner to remove it."),
-      h("label", { class: "check" }, Object.assign(h("input", { type: "checkbox", checked: !!it.locked }), { onchange: (e) => change(() => (it.locked = e.target.checked || undefined)) }), " Lock (can't be dragged by accident)"),
     );
   } else if (it.kind === "label") {
     const ta = h("textarea", { id: "prop-text", value: it.text || "" });
@@ -1463,6 +1516,12 @@ function renderProps() {
       row(lenField("Width", it.w, (v) => (it.w = v)), lenField("Depth", it.h, (v) => (it.h = v))),
       row(numField("Rotation", it.rot || 0, (v) => (it.rot = norm(v)), { suffix: " (°)" }), h("label", { class: "prop" }, h("span", {}, "Mirror"), Object.assign(h("input", { type: "checkbox", checked: !!it.flip }), { onchange: (e) => change(() => (it.flip = e.target.checked || undefined)) }))),
       def.color ? h("label", { class: "prop prop-full" }, h("span", {}, "Colour"), colorInput(it.color || "#d8d4cc", (v) => (it.color = v))) : null,
+      it.type === "stairs" ? row(numField("Steps", it.steps || Math.max(3, Math.round(it.h / 10.2)), (v) => (it.steps = Math.max(2, Math.min(40, Math.round(v)))), { id: "prop-steps" })) : null,
+      row(
+        h("label", { class: "prop" }, h("span", {}, "Tint"), colorInput(it.tint || "#ffffff", (v) => (it.tint = v.toLowerCase() === "#ffffff" ? undefined : v), "prop-tint")),
+        numField("Opacity", Math.round((it.opacity ?? 1) * 100), (v) => (it.opacity = Math.max(5, Math.min(100, v)) >= 100 ? undefined : Math.max(5, Math.min(100, v)) / 100), { suffix: " (%)", step: 10, id: "prop-opacity" }),
+      ),
+      it.tint ? h("div", { class: "prop-actions" }, btn("Remove tint", () => change(() => delete it.tint))) : null,
       def.w && (it.w !== def.w || it.h !== def.h) ? h("div", { class: "prop-actions" }, btn(`Reset size (${fmtLen(def.w)} × ${fmtLen(def.h)})`, () => change(() => Object.assign(it, { w: def.w, h: def.h })))) : null,
     );
   }
@@ -1470,6 +1529,7 @@ function renderProps() {
     body.splice(1, 0, row(lenField("X", it.x, (v) => (it.x = v), { min: -1e6 }), lenField("Y", it.y, (v) => (it.y = v), { min: -1e6 })));
   }
   body.push(
+    h("label", { class: "check" }, Object.assign(h("input", { id: "prop-lock", type: "checkbox", checked: !!it.locked }), { onchange: (e) => change(() => (it.locked = e.target.checked || undefined)) }), " Lock (can't be dragged by accident)"),
     h(
       "div",
       { class: "prop-actions" },
@@ -1483,8 +1543,9 @@ function renderProps() {
   panel.replaceChildren(...body.filter(Boolean));
 }
 
-function colorInput(value, onSet) {
-  const input = h("input", { type: "color", value });
+function colorInput(value, onSet, id) {
+  const input = h("input", { type: "color", value: toHex(value) });
+  if (id) input.id = id;
   input.addEventListener("input", () => {
     beginChange();
     onSet(input.value);
@@ -1495,6 +1556,66 @@ function colorInput(value, onSet) {
     renderProps();
   });
   return input;
+}
+
+function toHex(c) {
+  if (/^#[0-9a-f]{6}$/i.test(c)) return c;
+  const m = /rgb\((\d+),\s*(\d+),\s*(\d+)/.exec(c || "");
+  return m ? "#" + m.slice(1).map((n) => (+n).toString(16).padStart(2, "0")).join("") : "#000000";
+}
+
+// Line up the selection by its bounding boxes.
+function align(edge) {
+  const sel = selected().filter((i) => !i.locked);
+  if (sel.length < 2) return;
+  const bs = sel.map((i) => ({ i, b: bounds(i, ctx) }));
+  const X0 = Math.min(...bs.map((e) => e.b.x0));
+  const X1 = Math.max(...bs.map((e) => e.b.x1));
+  const Y0 = Math.min(...bs.map((e) => e.b.y0));
+  const Y1 = Math.max(...bs.map((e) => e.b.y1));
+  change(() => {
+    for (const { i, b } of bs) {
+      let dx = 0;
+      let dy = 0;
+      if (edge === "left") dx = X0 - b.x0;
+      if (edge === "right") dx = X1 - b.x1;
+      if (edge === "cx") dx = (X0 + X1) / 2 - (b.x0 + b.x1) / 2;
+      if (edge === "top") dy = Y0 - b.y0;
+      if (edge === "bottom") dy = Y1 - b.y1;
+      if (edge === "cy") dy = (Y0 + Y1) / 2 - (b.y0 + b.y1) / 2;
+      shiftItem(i, dx, dy);
+    }
+  });
+}
+// Even gaps between the selected things, left to right or top to bottom.
+function distribute(axis) {
+  const sel = selected().filter((i) => !i.locked);
+  if (sel.length < 3) return;
+  const lo = axis === "x" ? "x0" : "y0";
+  const hi = axis === "x" ? "x1" : "y1";
+  const bs = sel.map((i) => ({ i, b: bounds(i, ctx) })).sort((a, c) => a.b[lo] - c.b[lo]);
+  const total = bs.reduce((s, e) => s + e.b[hi] - e.b[lo], 0);
+  const gap = (Math.max(...bs.map((e) => e.b[hi])) - bs[0].b[lo] - total) / (bs.length - 1);
+  change(() => {
+    let at = bs[0].b[lo];
+    for (const { i, b } of bs) {
+      const d = at - b[lo];
+      shiftItem(i, axis === "x" ? d : 0, axis === "y" ? d : 0);
+      at += b[hi] - b[lo] + gap;
+    }
+  });
+}
+function shiftItem(i, dx, dy) {
+  if (i.kind === "wall") {
+    i.x1 += dx;
+    i.x2 += dx;
+    i.y1 += dy;
+    i.y2 += dy;
+  } else if (i.kind === "floor") i.points = i.points.map(([x, y]) => [x + dx, y + dy]);
+  else {
+    i.x += dx;
+    i.y += dy;
+  }
 }
 
 /* ---------- library ---------- */
@@ -1564,6 +1685,7 @@ function renderLibrary(filter = "") {
             const b = h("button", { type: "button", class: "lib-item", draggable: true, title: `Add ${e.name.toLowerCase()} (or drag it onto the plan)` }, iconFor(e), e.name);
             b.addEventListener("click", () => {
               if (e.kind === "wall") return setTool("wall");
+              if (state.tool !== "select") setTool("select");
               addAt(e.kind, e.type, viewCenter());
               renderProps();
             });
@@ -1992,7 +2114,7 @@ function dialog({ title, body, ok = "OK", cancel, danger, focus }) {
 let toastTimer;
 function toast(text, { action, onAction } = {}) {
   const t = $("#toast");
-  t.replaceChildren(h("span", {}, text), action ? h("button", { type: "button", onclick: () => ((t.hidden = true), onAction()) }, action) : null);
+  t.replaceChildren(h("span", {}, text), ...(action ? [h("button", { type: "button", onclick: () => ((t.hidden = true), onAction()) }, action)] : []));
   t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (t.hidden = true), action ? 7000 : 4500);
