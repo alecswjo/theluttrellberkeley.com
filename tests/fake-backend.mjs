@@ -6,7 +6,7 @@
 //   /test/...  hooks for tests (state, simulate another publish)
 
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 
 const PORT = +(process.argv[2] || 8899);
@@ -58,8 +58,12 @@ function reset() {
     message: "Website update by Alec: 1 change\n\n- Initial content",
     author: { name: "Alec", email: "x@example.com", date: new Date(Date.now() - 2 * 864e5).toISOString() },
   });
+  // The floor plan builder's saved plans come along from disk too.
+  const files = new Map([["content.json", putBlob(Buffer.from(JSON.stringify(current, null, 2)))]]);
+  const dir = new URL("layouts/", root);
+  if (existsSync(dir)) for (const f of readdirSync(dir)) if (f.endsWith(".json")) files.set(`layouts/${f}`, putBlob(readFileSync(new URL(f, dir))));
   head = putCommit({
-    tree: putTree(new Map([["content.json", putBlob(Buffer.from(JSON.stringify(current, null, 2)))]])),
+    tree: putTree(files),
     parent: first,
     message: "Website update by Mom: 5 changes\n\n- New intro wording",
     author: { name: "Mom", email: "x@example.com", date: new Date(Date.now() - 864e5).toISOString() },
@@ -106,6 +110,15 @@ async function github(req, res, path, url) {
     if (!f) return send(res, 404, { message: "Not Found" });
     return send(res, 200, { sha: f.sha, encoding: "base64", content: f.buf.toString("base64").replace(/(.{60})/g, "$1\n") });
   }
+  if (req.method === "GET" && p.startsWith("/contents/")) {
+    const path = decodeURIComponent(p.slice("/contents/".length));
+    const c = resolveRef(url.searchParams.get("ref") || "main");
+    const f = c && fileAt(c, path);
+    if (f) return send(res, 200, { sha: f.sha, encoding: "base64", content: f.buf.toString("base64").replace(/(.{60})/g, "$1\n") });
+    const entries = c ? [...trees.get(commits.get(c).tree)].filter(([k]) => k.startsWith(`${path}/`) && !k.slice(path.length + 1).includes("/")) : [];
+    if (entries.length) return send(res, 200, entries.map(([k, sha]) => ({ name: k.split("/").pop(), path: k, sha, type: "file" })));
+    return send(res, 404, { message: "Not Found" });
+  }
   if (req.method === "GET" && p === "/commits") {
     const out = [];
     for (let s = head; s; s = commits.get(s).parent) {
@@ -127,7 +140,7 @@ async function github(req, res, path, url) {
   }
   if (req.method === "POST" && p === "/git/trees") {
     const map = new Map(trees.get(json.base_tree));
-    for (const e of json.tree) map.set(e.path, e.sha);
+    for (const e of json.tree) e.sha === null ? map.delete(e.path) : map.set(e.path, e.sha);
     return send(res, 201, { sha: putTree(map) });
   }
   if (req.method === "POST" && p === "/git/commits") {

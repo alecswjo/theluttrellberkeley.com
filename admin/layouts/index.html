@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Floor plan builder · The Luttrell</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/admin/admin.css">
+<link rel="stylesheet" href="/admin/layouts/layouts.css">
+</head>
+<body>
+
+<main id="signin" class="screen" hidden>
+  <form id="signin-form" class="card">
+    <img src="/assets/emblem.svg" alt="" width="72" height="101">
+    <h1>Floor plan builder</h1>
+    <p class="muted">The Luttrell · sign in with the website editor password</p>
+    <label class="field">
+      <span class="field-label">Password</span>
+      <input id="password" type="password" autocomplete="current-password" required>
+    </label>
+    <button id="signin-btn" class="btn primary wide" type="submit">Sign in</button>
+    <p id="signin-error" class="error" role="alert"></p>
+  </form>
+</main>
+
+<main id="who" class="screen" hidden>
+  <div class="card">
+    <img src="/assets/emblem.svg" alt="" width="72" height="101">
+    <h1>Who's editing?</h1>
+    <p class="muted">So everyone can see who changed what.</p>
+    <div id="who-list" class="who-list"></div>
+  </div>
+</main>
+
+<div id="app" hidden>
+  <header class="bar">
+    <div class="bar-left">
+      <img src="/assets/emblem-mark.svg" alt="" width="20" height="28">
+      <span class="bar-title">The Luttrell</span>
+    </div>
+    <nav class="tabs lb-tabs" aria-label="Sections">
+      <a class="tab-link" href="/admin/">Edit website</a>
+      <button type="button" aria-selected="true">Floor plans</button>
+    </nav>
+    <div class="bar-right lb-actions">
+      <span id="save-state" class="save-state"></span>
+      <button id="export-png" type="button" class="btn small">Download PNG</button>
+      <button id="save" type="button" class="btn small">Save</button>
+      <button id="use-on-site" type="button" class="btn small primary">Use on website…</button>
+      <span id="who-name" class="who-pill"></span>
+    </div>
+  </header>
+
+  <div class="lb-toolbar">
+    <div class="tb-group">
+      <select id="layout-select" aria-label="Floor plan"></select>
+      <button id="layout-menu-btn" type="button" class="btn small" aria-haspopup="true">⋯</button>
+      <div id="layout-menu" class="menu lb-menu" hidden>
+        <button type="button" data-act="new">New blank plan</button>
+        <button type="button" data-act="duplicate">Duplicate this plan</button>
+        <button type="button" data-act="rename">Rename…</button>
+        <button type="button" data-act="import">Import JSON…</button>
+        <button type="button" data-act="export-json">Download JSON</button>
+        <button type="button" data-act="revert">Discard unsaved changes</button>
+        <button type="button" data-act="delete" class="btn-danger" id="delete-act">Delete this plan…</button>
+      </div>
+    </div>
+    <div class="tb-group tools" role="group" aria-label="Tools">
+      <button type="button" data-tool="select" aria-pressed="true" title="Select and move (V)">Select</button>
+      <button type="button" data-tool="wall" title="Draw walls (W): click to start, click for each corner, double-click or Esc to finish">Wall</button>
+      <button type="button" data-tool="floor" title="Draw a floor area (F): drag a rectangle, or click corners and double-click to finish">Floor</button>
+      <button type="button" data-tool="door" title="Door (D): click on a wall">Door</button>
+      <button type="button" data-tool="window" title="Window (N): click on a wall">Window</button>
+      <button type="button" data-tool="label" title="Text label (T)">Text</button>
+      <button type="button" data-tool="measure" title="Measure (M): drag between two points">Measure</button>
+    </div>
+    <div class="tb-group">
+      <button id="undo" type="button" class="btn small" title="Undo (⌘Z)">↶</button>
+      <button id="redo" type="button" class="btn small" title="Redo (⇧⌘Z)">↷</button>
+      <button id="zoom-fit" type="button" class="btn small" title="Fit to screen (0)">Fit</button>
+      <label class="tb-check" title="Snap to a grid while moving"><input id="snap" type="checkbox" checked> Snap</label>
+      <label class="tb-check" title="Show every wall's length"><input id="show-dims" type="checkbox"> Sizes</label>
+      <label class="tb-check" title="Show the website's current image underneath, to trace over"><input id="trace" type="checkbox"> Trace</label>
+    </div>
+  </div>
+
+  <div class="lb-stage">
+    <aside class="lb-library" aria-label="Add to the plan">
+      <input id="lib-search" type="search" placeholder="Search furniture…" aria-label="Search furniture">
+      <div id="library"></div>
+    </aside>
+    <div class="lb-canvas-wrap" id="canvas-wrap">
+      <canvas id="canvas" tabindex="0" aria-label="Floor plan canvas"></canvas>
+      <div id="hint" class="lb-hint"></div>
+      <div class="lb-zoom"><button id="zoom-out" type="button" aria-label="Zoom out">−</button><span id="zoom-label">100%</span><button id="zoom-in" type="button" aria-label="Zoom in">+</button></div>
+    </div>
+    <aside id="props" class="lb-props" aria-label="Selected item"></aside>
+  </div>
+</div>
+
+<dialog id="dialog"></dialog>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<input id="import-file" type="file" accept="application/json,.json" hidden>
+
+<script type="module" src="/admin/layouts/app.js"></script>
+</body>
+</html>

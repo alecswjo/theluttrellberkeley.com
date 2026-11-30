@@ -19,6 +19,8 @@ const SHAPE = {
         wide: "bool?",
         prices: [{ label: "str", price: "str", unit: "str" }],
         image: IMAGE,
+        // A second drawing shown below the first (the Luttrell House's two floors).
+        "image2?": IMAGE,
       },
     ],
     disclaimer: "str?",

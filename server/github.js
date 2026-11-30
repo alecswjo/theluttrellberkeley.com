@@ -38,6 +38,28 @@ export function github(env) {
       return { content: JSON.parse(decodeBase64Utf8(file.content)), version: file.sha };
     },
 
+    // Any file as text, or null when it doesn't exist.
+    async readText(path, ref = branch) {
+      try {
+        const file = await call("GET", `/contents/${path}?ref=${encodeURIComponent(ref)}`);
+        return { text: decodeBase64Utf8(file.content), version: file.sha };
+      } catch (err) {
+        if (err.status === 404) return null;
+        throw err;
+      }
+    },
+
+    // The files in a folder ([] when it doesn't exist).
+    async list(path, ref = branch) {
+      try {
+        const files = await call("GET", `/contents/${path}?ref=${encodeURIComponent(ref)}`);
+        return Array.isArray(files) ? files.map((f) => ({ name: f.name, path: f.path, sha: f.sha, type: f.type })) : [];
+      } catch (err) {
+        if (err.status === 404) return [];
+        throw err;
+      }
+    },
+
     async history() {
       const commits = await call("GET", `/commits?path=content.json&sha=${encodeURIComponent(branch)}&per_page=40`);
       return commits.map((c) => ({
@@ -49,7 +71,7 @@ export function github(env) {
       }));
     },
 
-    // files: [{ path, text } | { path, base64 }]. Returns the commit sha and each file's blob sha, or throws 409 when
+    // files: [{ path, text } | { path, base64 } | { path, delete: true }]. Returns the commit sha and each file's blob sha, or throws 409 when
     // the branch moved underneath us (the ref update is not a fast-forward).
     async commit({ files, message, author }) {
       const ref = await call("GET", `/git/ref/heads/${branch}`);
@@ -58,6 +80,10 @@ export function github(env) {
       const tree = [];
       const blobs = {};
       for (const f of files) {
+        if (f.delete) {
+          tree.push({ path: f.path, mode: "100644", type: "blob", sha: null });
+          continue;
+        }
         const blob = await call(
           "POST",
           "/git/blobs",
