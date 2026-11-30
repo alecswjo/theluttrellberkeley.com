@@ -131,6 +131,7 @@ const img = s.content.rooms.plans[0].image;
 check(/^assets\/floorplans\/layout-1-[a-z0-9]+\.(webp|png)$/.test(img.src), "content.json points Type 1 at the new drawing");
 check(s.commits[0].files.includes(img.src) && s.indexHtml.includes(img.src), "the image is committed and index.html is rebuilt with it");
 check(s.content.rooms.plans[4].image2?.src === "assets/floorplans/luttrell-house-2.webp", "the House's second drawing is kept");
+check(JSON.parse(await file("layouts/layout-1.json")).target === "layout-1", "the saved plan remembers which drawing it is for");
 check(s.notifications.some((n) => n.subject === "Website updated by Alec"), "the 'website updated' email is sent");
 
 // --- reload: the saved plan comes back, nothing unsaved ---
@@ -138,6 +139,13 @@ await page.reload();
 await page.waitForFunction(() => window.__lbState().layout);
 check((await page.textContent("#save-state")).includes("Saved"), "after reloading, the plan has no unsaved changes");
 check((await lb()).items.some((i) => i.id === door.id), "after reloading, the new door is still there");
+
+// --- reset a website plan back to the original ---
+await page.click("#layout-menu-btn");
+await page.click("[data-act=delete]");
+await page.click("dialog .btn-danger-solid");
+await page.waitForFunction(() => window.__lbState().id === "layout-1" && !window.__lbState().version);
+check(!(await lb()).items.some((i) => i.id === door.id) && !(await file("layouts/layout-1.json")), "Reset removes the saved copy and brings back the original drawing");
 
 // --- a new blank plan ---
 page.once("dialog", () => {});

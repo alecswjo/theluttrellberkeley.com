@@ -1,0 +1,26 @@
+[
+ {
+  "id": "layout-1",
+  "name": "Type 1"
+ },
+ {
+  "id": "layout-2",
+  "name": "Type 2 \u2013 Shared"
+ },
+ {
+  "id": "layout-3",
+  "name": "Type 2 \u2013 Private"
+ },
+ {
+  "id": "layout-4",
+  "name": "Type 3"
+ },
+ {
+  "id": "luttrell-house-1",
+  "name": "Luttrell House \u2013 First floor"
+ },
+ {
+  "id": "luttrell-house-2",
+  "name": "Luttrell House \u2013 Second floor"
+ }
+]

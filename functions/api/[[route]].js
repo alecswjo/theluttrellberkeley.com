@@ -126,7 +126,6 @@ const routes = {
   // Saves the plan and puts its drawing on the website in place of one floor plan image, in one commit.
   "POST /layout/publish": async ({ env, body, context }) => {
     const id = layoutId(body.id);
-    const { layout, text } = validateLayout(body.layout, id);
     const image = validatePlanImage(body.image);
     const editor = editors(env).includes(body.editor) ? body.editor : "Someone";
     const m = /^(\d{1,2})\.(image|image2)$/.exec(String(body.slot || ""));
@@ -139,7 +138,10 @@ const routes = {
     const target = content.rooms?.plans?.[+m[1]]?.[m[2]];
     if (!target || target.src !== body.expectSrc) return json({ error: "conflict" }, 409);
 
-    const name = layout.target || id;
+    // The new file is named after the drawing it replaces (layout-1.webp -> layout-1-<stamp>.webp), and the plan
+    // remembers which drawing it is for.
+    const name = target.src.split("/").pop().replace(/\.[a-z]+$/, "").replace(/-[a-z0-9]{8}$/, "").replace(/[^a-z0-9-]/g, "") || id;
+    const { layout, text } = validateLayout({ ...body.layout, target: name }, id);
     const src = `assets/floorplans/${name}-${Date.now().toString(36)}.${image.ext}`;
     target.src = src;
     target.width = image.width;
@@ -166,7 +168,7 @@ const routes = {
       }).catch((err) => console.error("publish email failed:", err.message));
       context.waitUntil(note);
     }
-    return json({ ok: true, version: blobs[layoutPath(id)], src });
+    return json({ ok: true, version: blobs[layoutPath(id)], src, target: layout.target });
   },
 
   "POST /publish": async ({ env, body, context }) => {

@@ -130,8 +130,9 @@ function saveDraft() {
 
 function updateSaveState() {
   const dirty = JSON.stringify(state.layout) !== state.saved;
-  $("#save-state").textContent = !state.version ? "Not saved yet" : dirty ? "Unsaved changes" : "Saved";
-  $("#save").disabled = !dirty && !!state.version;
+  const fresh = !state.version && !isSeed(state.id);
+  $("#save-state").textContent = fresh ? "Not saved yet" : dirty ? "Unsaved changes" : "Saved";
+  $("#save").disabled = !dirty && !fresh;
 }
 
 // Every edit goes through here so it can be undone.
@@ -1593,11 +1594,16 @@ function blankLayout(id, name) {
   };
 }
 
+// The website's own plans ship with the builder (admin/layouts/seeds/); a saved copy in the repo replaces one.
+let seeds = [];
 async function loadList() {
-  const { layouts } = await api("GET", "/layouts");
-  state.list = layouts;
+  const [{ layouts }, s] = await Promise.all([api("GET", "/layouts"), fetch("/admin/layouts/seeds/index.json").then((r) => (r.ok ? r.json() : []))]);
+  seeds = s;
+  const saved = new Map(layouts.map((l) => [l.id, l]));
+  state.list = [...seeds.map((l) => saved.get(l.id) || l), ...layouts.filter((l) => !seeds.some((x) => x.id === l.id))];
   renderSelect();
 }
+const isSeed = (id) => seeds.some((s) => s.id === id);
 
 function renderSelect() {
   const s = $("#layout-select");
@@ -1623,6 +1629,10 @@ async function open(id) {
     version = res.version;
   } catch (err) {
     if (err.status !== 404) throw err;
+    if (isSeed(id)) {
+      const r = await fetch(`/admin/layouts/seeds/${id}.json`);
+      if (r.ok) layout = await r.json();
+    }
   }
   let draftLayout = null;
   try {
@@ -1649,6 +1659,7 @@ async function open(id) {
     traceImg.src = `/${state.layout.trace.src}`;
   }
   $("#trace").parentElement.hidden = !state.layout.trace;
+  $("#delete-act").textContent = isSeed(id) ? "Reset to the website's original…" : "Delete this plan…";
   renderSelect();
   renderProps();
   updateSaveState();
@@ -1718,7 +1729,7 @@ async function layoutMenu(act) {
     const name = await ask(act === "new" ? "New floor plan" : "Duplicate floor plan", "Name", act === "new" ? "New plan" : `${state.layout.name} copy`);
     if (!name) return;
     const id = freshId(name);
-    const layout = act === "new" ? blankLayout(id, name) : { ...clone(state.layout), id, name, target: undefined };
+    const layout = act === "new" ? blankLayout(id, name) : { ...clone(state.layout), id, name };
     try {
       localStorage.setItem(draftKey(id), JSON.stringify({ version: null, layout }));
     } catch {}
@@ -1743,10 +1754,17 @@ async function layoutMenu(act) {
   } else if (act === "import") {
     $("#import-file").click();
   } else if (act === "delete") {
+    const seed = isSeed(state.id);
     const ok = await dialog({
-      title: `Delete “${state.layout.name}”?`,
-      body: h("p", {}, "This removes the plan from the builder for everyone. The website's floor plan image is not changed."),
-      ok: "Delete",
+      title: seed ? `Reset “${state.layout.name}” to the original?` : `Delete “${state.layout.name}”?`,
+      body: h(
+        "p",
+        {},
+        seed
+          ? "This throws away every saved change to this plan, for everyone, and starts again from the drawing the website had when the builder was added. The website's image is not changed."
+          : "This removes the plan from the builder for everyone. The website's floor plan image is not changed.",
+      ),
+      ok: seed ? "Reset" : "Delete",
       cancel: "Cancel",
       danger: true,
     });
@@ -1754,6 +1772,12 @@ async function layoutMenu(act) {
     try {
       if (state.version) await api("POST", "/layout/delete", { id: state.id, baseVersion: state.version, editor: state.editor });
       localStorage.removeItem(draftKey(state.id));
+      if (seed) {
+        const id = state.id;
+        state.id = null;
+        await loadList();
+        return open(id);
+      }
       state.list = state.list.filter((l) => l.id !== state.id);
       state.id = null;
       if (state.list.length) await open(state.list[0].id);
@@ -1871,14 +1895,14 @@ async function useOnSite() {
     toast("Putting it on the website…");
     const res = await api("POST", "/layout/publish", {
       id: state.id,
-      layout: { ...state.layout, target: state.layout.target || state.id },
+      layout: state.layout,
       baseVersion: state.version,
       editor: state.editor,
       slot,
       expectSrc: s.src,
       image: { base64, ext, width: c.width, height: c.height },
     });
-    state.layout.target ||= state.id;
+    state.layout.target = res.target;
     state.version = res.version;
     state.saved = JSON.stringify(state.layout);
     saveDraft();

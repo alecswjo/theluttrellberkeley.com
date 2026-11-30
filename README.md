@@ -24,8 +24,9 @@ One-page site for The Luttrell, 2328 Channing Way, Berkeley. The public site is 
 `https://admin.theluttrellberkeley.com/admin/layouts/` (the "Floor plans" tab in the editor, same password). A drag-and-drop editor for the unit floor plans: walls, doors, windows, floor areas, furniture and labels can all be moved, resized, rotated, added and removed.
 
 - `admin/layouts/` — the builder. `draw.js` holds the furniture catalogue and the renderer (shared by the screen and the image export); `app.js` is the editing UI. `sprites/` holds the photoreal top-down furniture and the oak floor texture, the same ones the website's plans were drawn with.
-- `layouts/<id>.json` — one file per plan, in inches (origin top-left, +y down, rotation in degrees clockwise). Save commits the file. The six seeded plans (`layout-1` … `luttrell-house-2`) are the website's current drawings, converted from the generator that drew them.
-- **Use on website** renders the plan (52 px per foot, at most 1800 px wide, like the existing drawings), commits it as a new `assets/floorplans/<plan>-<stamp>.webp`, points that floor plan in `content.json` at it, and rebuilds `index.html`, all in one commit that shows up in the editor's History.
+- `admin/layouts/seeds/` — the six plans on the website (`layout-1` … `luttrell-house-2`), converted from the generator that drew the current images. They ship with the builder.
+- `layouts/<id>.json` — saved plans, one file per plan, written by the builder's Save (one commit each). A saved copy replaces the seed of the same name; "Reset to the website's original" deletes it. Units are inches (origin top-left, +y down, rotation in degrees clockwise).
+- **Use on website** renders the plan (52 px per foot, at most 1800 px wide, like the existing drawings), commits it as a new `assets/floorplans/<plan>-<stamp>.webp`, points that floor plan in `content.json` at it, and rebuilds `index.html`, all in one commit (named after the drawing it replaces) that shows up in the editor's History.
 - API: `GET /api/layouts`, `GET /api/layout?id=`, `POST /api/layout`, `POST /api/layout/delete`, `POST /api/layout/publish` (all need the editor sign-in). Checks are in `server/layouts.js`.
 - Test: `node tests/layouts-e2e.mjs <playwright index.mjs> <screenshot dir>` with the same fake backend and wrangler setup as below.
 
